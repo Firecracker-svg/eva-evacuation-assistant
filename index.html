@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="E.V.A — Evacuation Vigilance Assistant. Dual-ESP32 safety grid with dual-room Upper/Lower IR occupancy, muster RFID, flame, seismic, respective buzzers, and 8-bit RGB strip LEDs." />
+  <title>E.V.A — Evacuation Vigilance Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="state-nominal">
+  <!-- Top Command Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <span class="pulse-ring"></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z" />
+          <path d="M12 8v5" />
+          <circle cx="12" cy="16.5" r="0.8" fill="currentColor" />
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">E.V.A <span class="brand-badge">v2.5 Dual-ESP32</span></div>
+        <div class="brand-sub">Evacuation Vigilance Assistant • Dual-ESP32 Safety Grid (2 Rooms • 8-Bit RGB Strip)</div>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" role="tablist" aria-label="Primary sections">
+      <button class="nav-tab active" data-tab="dashboard" role="tab" aria-selected="true">Command Center</button>
+      <button class="nav-tab" data-tab="hardware" role="tab" aria-selected="false">Hardware &amp; Firmware</button>
+      <button class="nav-tab" data-tab="registry" role="tab" aria-selected="false">RFID Roster &amp; Logs</button>
+      <button class="nav-tab" data-tab="reports" role="tab" aria-selected="false">Incident Reports</button>
+    </nav>
+
+    <div class="topbar-controls">
+      <div class="mode-switch" title="Switch between interactive Simulation and Live Hardware USB/Wi-Fi">
+        <button id="btnModeSim" class="mode-btn active">Simulation</button>
+        <button id="btnModeLive" class="mode-btn">Live Hardware</button>
+      </div>
+      <div class="clock-chip" id="liveClock">--:--:--</div>
+    </div>
+  </header>
+
+  <!-- Global Alert Status Banner -->
+  <section class="alert-banner" id="alertBanner" aria-live="assertive">
+    <div class="alert-banner-left">
+      <span class="status-dot" id="globalStatusDot"></span>
+      <div>
+        <div class="alert-headline" id="globalAlertTitle">ALL SYSTEMS NOMINAL — MONITORING ACTIVE</div>
+        <div class="alert-subtext" id="globalAlertDesc">
+          ESP32 #1 (Rooms 1 &amp; 2 Upper/Lower IR + 2x RFID) and ESP32 #2 (Fire, Seismic, Respective Buzzers &amp; 8-Bit RGB Strip) online.
+        </div>
+      </div>
+    </div>
+    <div class="alert-banner-actions">
+      <button id="btnManualBuzzer" class="btn btn-buzzer" title="Manually activate emergency alarm buzzers">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        </svg>
+        <span id="btnManualBuzzerLabel">Alarm Buzzers: OFF</span>
+      </button>
+      <button id="btnMuteAudio" class="btn btn-secondary" title="Mute or unmute browser buzzer and voice-over">
+        <span id="btnMuteLabel">Audio: ON</span>
+      </button>
+      <button id="btnResetAll" class="btn btn-ghost" title="Clear active alerts and reset alarms">
+        Reset Alerts
+      </button>
+    </div>
+  </section>
+
+  <!-- TAB 1: COMMAND CENTER -->
+  <main id="tab-dashboard" class="tab-panel active">
+    <!-- KPI Strip -->
+    <section class="kpi-strip">
+      <div class="kpi-card">
+        <div class="kpi-label">Total Inside Office (Rooms 1 &amp; 2)</div>
+        <div class="kpi-value" id="kpiTotalInside">0</div>
+        <div class="kpi-meta">ESP32 #1 Dual-Beam IR (Upper/Lower)</div>
+      </div>
+      <div class="kpi-card kpi-safe">
+        <div class="kpi-label">Safe Assembly Area (RFID)</div>
+        <div class="kpi-value" id="kpiTotalSafe">0</div>
+        <div class="kpi-meta">ESP32 #1 2x RFID MFRC522 Readers</div>
+      </div>
+      <div class="kpi-card" id="kpiCardRemaining">
+        <div class="kpi-label">Pending Evacuation</div>
+        <div class="kpi-value" id="kpiRemaining">0</div>
+        <div class="kpi-meta" id="kpiRemainingMeta">Building occupancy normal</div>
+      </div>
+      <div class="kpi-card" id="kpiCardAlarm">
+        <div class="kpi-label">Alarm, Buzzers &amp; 8-Bit RGB Strip</div>
+        <div class="kpi-value kpi-sm" id="kpiAlarmState">STANDBY</div>
+        <div class="kpi-meta" id="kpiVoiceState">ESP32 #2 Actuators Armed</div>
+      </div>
+    </section>
+
+    <!-- Main Grid: Floor Plan + Alarm Console -->
+    <section class="grid-two-col">
+      <!-- Interactive Building & Muster Map -->
+      <div class="panel floorplan-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Live Facility &amp; Muster Map (2 Rooms)</h2>
+            <p class="panel-sub">ESP32 #1 Upper/Lower IR occupancy, Safe Assembly Area &amp; ESP32 #2 hazard monitoring</p>
+          </div>
+          <div class="legend">
+            <span class="legend-item"><i class="dot dot-green"></i>Safe / Clear</span>
+            <span class="legend-item"><i class="dot dot-amber"></i>Occupied</span>
+            <span class="legend-item"><i class="dot dot-red"></i>Hazard</span>
+          </div>
+        </div>
+
+        <div class="facility-map" id="facilityMap">
+          <div class="building-zone" id="buildingZone">
+            <div class="zone-header">
+              <span>OFFICE SECTOR — 2 ROOMS • UPPER/LOWER BEAMS (ESP32 NODE 1)</span>
+              <span class="evac-route-badge" id="evacRouteBadge">EXIT ROUTE READY</span>
+            </div>
+
+            <div class="rooms-grid">
+              <!-- Room 1 -->
+              <div class="room-card" id="roomCard1" data-room="1">
+                <div class="room-top">
+                  <span class="room-name">Office Room 1</span>
+                  <span class="ir-tag" id="irTag1">DUAL IR • ACTIVE</span>
+                </div>
+
+                <!-- Upper / Lower IR Sensor Status Stack -->
+                <div class="ir-sensor-stack">
+                  <div class="ir-sensor-pill" title="Upper Beam sensor for Room 1">
+                    <span class="ir-sensor-label">
+                      <span class="beam-status-dot" id="dotR1Upper"></span>
+                      <strong>R1-UPPER</strong> (Top)
+                    </span>
+                    <span class="ir-pin-badge">GPIO 33</span>
+                  </div>
+                  <div class="ir-sensor-pill" title="Lower Beam sensor for Room 1">
+                    <span class="ir-sensor-label">
+                      <span class="beam-status-dot" id="dotR1Lower"></span>
+                      <strong>R1-LOWER</strong> (Below)
+                    </span>
+                    <span class="ir-pin-badge">GPIO 32</span>
+                  </div>
+                </div>
+
+                <div class="room-count-row">
+                  <div class="room-count"><span id="roomCount1">0</span> <small>persons</small></div>
+                  <div class="room-dots" id="roomDots1"></div>
+                </div>
+
+                <div class="room-sim-controls-expanded">
+                  <div class="room-sim-btn-row">
+                    <button class="mini-btn" data-action="ir-in" data-room="1" title="Simulate Entry: Lower then Upper beam break">+ Entry (L→U)</button>
+                    <button class="mini-btn" data-action="ir-out" data-room="1" title="Simulate Exit: Upper then Lower beam break">- Exit (U→L)</button>
+                  </div>
+                  <div class="room-sim-btn-row">
+                    <button class="mini-btn btn-ghost" data-action="test-beam" data-sensor="r1_lower">Test R1-LOWER</button>
+                    <button class="mini-btn btn-ghost" data-action="test-beam" data-sensor="r1_upper">Test R1-UPPER</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Room 2 -->
+              <div class="room-card" id="roomCard2" data-room="2">
+                <div class="room-top">
+                  <span class="room-name">Office Room 2</span>
+                  <span class="ir-tag" id="irTag2">DUAL IR • ACTIVE</span>
+                </div>
+
+                <!-- Upper / Lower IR Sensor Status Stack -->
+                <div class="ir-sensor-stack">
+                  <div class="ir-sensor-pill" title="Upper Beam sensor for Room 2">
+                    <span class="ir-sensor-label">
+                      <span class="beam-status-dot" id="dotR2Upper"></span>
+                      <strong>R2-UPPER</strong> (Top)
+                    </span>
+                    <span class="ir-pin-badge">GPIO 26</span>
+                  </div>
+                  <div class="ir-sensor-pill" title="Lower Beam sensor for Room 2">
+                    <span class="ir-sensor-label">
+                      <span class="beam-status-dot" id="dotR2Lower"></span>
+                      <strong>R2-LOWER</strong> (Below)
+                    </span>
+                    <span class="ir-pin-badge">GPIO 25</span>
+                  </div>
+                </div>
+
+                <div class="room-count-row">
+                  <div class="room-count"><span id="roomCount2">0</span> <small>persons</small></div>
+                  <div class="room-dots" id="roomDots2"></div>
+                </div>
+
+                <div class="room-sim-controls-expanded">
+                  <div class="room-sim-btn-row">
+                    <button class="mini-btn" data-action="ir-in" data-room="2" title="Simulate Entry: Lower then Upper beam break">+ Entry (L→U)</button>
+                    <button class="mini-btn" data-action="ir-out" data-room="2" title="Simulate Exit: Upper then Lower beam break">- Exit (U→L)</button>
+                  </div>
+                  <div class="room-sim-btn-row">
+                    <button class="mini-btn btn-ghost" data-action="test-beam" data-sensor="r2_lower">Test R2-LOWER</button>
+                    <button class="mini-btn btn-ghost" data-action="test-beam" data-sensor="r2_upper">Test R2-UPPER</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Corridor Evacuation Path -->
+            <div class="corridor-bar" id="corridorBar">
+              <span>EMERGENCY EXIT CORRIDOR</span>
+              <span class="chevrons" id="corridorChevrons">» » » EVACUATE ROOMS 1 &amp; 2 TO SAFE ASSEMBLY AREA » » »</span>
+            </div>
+          </div>
+
+          <!-- Safe Assembly Area -->
+          <div class="assembly-zone" id="assemblyZone">
+            <div class="zone-header safe-header">
+              <span>SAFE ASSEMBLY AREA</span>
+              <span class="safe-pill" id="assemblyCountBadge">0 SAFE</span>
+            </div>
+
+            <div class="rfid-gates">
+              <div class="rfid-gate-card" id="rfidGate1">
+                <div class="gate-title">RFID Reader #1 <span class="gate-sub">(North Gate • SS 5)</span></div>
+                <div class="gate-status" id="rfidStatus1">Ready for scan</div>
+                <button class="btn btn-sm btn-safe" id="btnSimRfid1">Scan Next @ RFID #1</button>
+              </div>
+              <div class="rfid-gate-card" id="rfidGate2">
+                <div class="gate-title">RFID Reader #2 <span class="gate-sub">(South Gate • SS 15)</span></div>
+                <div class="gate-status" id="rfidStatus2">Ready for scan</div>
+                <button class="btn btn-sm btn-safe" id="btnSimRfid2">Scan Next @ RFID #2</button>
+              </div>
+            </div>
+
+            <div class="evac-progress-box">
+              <div class="progress-label-row">
+                <span>Muster Verification Progress</span>
+                <span id="musterPercent">100%</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="musterProgressBar" style="width: 100%"></div>
+              </div>
+            </div>
+
+            <div class="safe-roster-chips" id="safeRosterChips">
+              <!-- Dynamically filled with RFID checked-in people -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Alarms, Respective Buzzers & 8-Bit RGB Strip Console -->
+      <div class="panel audio-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Hazard Alarms &amp; Visual Indicators (ESP32 #2)</h2>
+            <p class="panel-sub">Dedicated Fire &amp; Earthquake buzzers, live 8-bit RGB strip LEDs &amp; automated speaker</p>
+          </div>
+          <span class="badge-pill" id="speakerStatusPill">SPEAKER STANDBY</span>
+        </div>
+
+        <!-- 8-Bit RGB Strip Visualizer -->
+        <div class="rgb-strip-container">
+          <div class="rgb-strip-header">
+            <span>8-Bit RGB Strip LED Lights (WS2812B • GPIO 14)</span>
+            <span id="rgbStripModeBadge" class="badge-pill">MODE: NOMINAL GREEN</span>
+          </div>
+          <div class="rgb-strip-pixels" id="rgbStripPixels">
+            <div class="rgb-led nominal" id="rgbLed1" title="LED Pixel 1">1</div>
+            <div class="rgb-led nominal" id="rgbLed2" title="LED Pixel 2">2</div>
+            <div class="rgb-led nominal" id="rgbLed3" title="LED Pixel 3">3</div>
+            <div class="rgb-led nominal" id="rgbLed4" title="LED Pixel 4">4</div>
+            <div class="rgb-led nominal" id="rgbLed5" title="LED Pixel 5">5</div>
+            <div class="rgb-led nominal" id="rgbLed6" title="LED Pixel 6">6</div>
+            <div class="rgb-led nominal" id="rgbLed7" title="LED Pixel 7">7</div>
+            <div class="rgb-led nominal" id="rgbLed8" title="LED Pixel 8">8</div>
+          </div>
+        </div>
+
+        <!-- Respective Buzzers Status Grid -->
+        <div class="buzzers-row">
+          <div class="buzzer-box" id="fireBuzzerBox">
+            <div class="buzzer-box-header">
+              <span>🔥 Fire Alarm Buzzer</span>
+              <span id="fireBuzzerTag" class="buzzer-tag">GPIO 13 • STANDBY</span>
+            </div>
+            <button class="btn btn-xs btn-danger-outline" id="btnToggleFireBuzzer">Toggle Fire Buzzer</button>
+          </div>
+          <div class="buzzer-box" id="quakeBuzzerBox">
+            <div class="buzzer-box-header">
+              <span>⚡ Earthquake Buzzer</span>
+              <span id="quakeBuzzerTag" class="buzzer-tag">GPIO 12 • STANDBY</span>
+            </div>
+            <button class="btn btn-xs btn-warn-outline" id="btnToggleQuakeBuzzer">Toggle Quake Buzzer</button>
+          </div>
+        </div>
+
+        <div class="manual-alarm-box">
+          <button id="bigManualBuzzerBtn" class="big-buzzer-btn">
+            <span class="buzzer-icon">🔔</span>
+            <span class="buzzer-text-main" id="bigBuzzerTitle">TRIGGER EMERGENCY ALARM</span>
+            <span class="buzzer-text-sub" id="bigBuzzerSub">Click to sound both buzzers &amp; activate 8-bit RGB strip across linked ESP32s</span>
+          </button>
+        </div>
+
+        <div class="voice-engine-box">
+          <div class="voice-controls-row">
+            <label class="toggle-label">
+              <input type="checkbox" id="chkAutoVoice" checked />
+              <span>Auto-trigger Respective Buzzers + 8-Bit RGB Strip + Voice-Over on Fire/Quake</span>
+            </label>
+          </div>
+
+          <div class="voice-select-row">
+            <label for="voiceSelect">Speaker Voice</label>
+            <select id="voiceSelect"></select>
+          </div>
+
+          <div class="voice-select-row">
+            <label for="volumeSlider">Alarm Volume (<span id="volumeVal">85%</span>)</label>
+            <input type="range" id="volumeSlider" min="0" max="100" value="85" />
+          </div>
+
+          <div class="voice-transcript-box">
+            <div class="transcript-label">LIVE VOICE-OVER BROADCAST</div>
+            <div class="transcript-text" id="voiceTranscript">
+              Standby. Automated evacuation voice-over will broadcast here when flame or seismic activity is detected.
+            </div>
+          </div>
+
+          <div class="voice-test-btns">
+            <button class="btn btn-sm btn-danger-outline" id="btnTestFireVoice">Test Fire Alert</button>
+            <button class="btn btn-sm btn-warn-outline" id="btnTestQuakeVoice">Test Quake Alert</button>
+            <button class="btn btn-sm btn-secondary" id="btnStopVoice">Stop Audio</button>
+          </div>
+        </div>
+
+        <div class="hardware-sync-strip" id="hardwareSyncStrip">
+          <div class="sync-title">ESP32 Wi-Fi / USB Quick Connect</div>
+          <div class="sync-btns">
+            <button class="btn btn-xs btn-secondary" id="btnConnectEsp1">Connect ESP32 #1 (USB)</button>
+            <button class="btn btn-xs btn-secondary" id="btnConnectEsp2">Connect ESP32 #2 (USB)</button>
+            <button class="btn btn-xs btn-secondary" id="btnConfigEsp">ESP32 Wi-Fi Setup</button>
+          </div>
+          <div class="sync-note" id="syncStatusNote">Simulation mode active — switch to Live Hardware or poll your ESP32 Wi-Fi endpoints.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Hardware Boards Telemetry Row (2 ESP32 Modules) -->
+    <section class="boards-grid">
+      <!-- Board 1: ESP32 Wi-Fi Node 1 (Occupancy & Muster) -->
+      <article class="panel board-card" id="boardEsp1Card">
+        <div class="board-header">
+          <div>
+            <span class="board-chip chip-esp">ESP32 WI-FI NODE #1</span>
+            <h3>Room IR &amp; Safe RFID Node</h3>
+          </div>
+          <span class="conn-badge" id="esp1ConnBadge">SIMULATED</span>
+        </div>
+
+        <div class="esp-stats-grid">
+          <div class="esp-mini">
+            <span>Wi-Fi RSSI</span>
+            <strong id="esp1Rssi">-52 dBm</strong>
+          </div>
+          <div class="esp-mini">
+            <span>IR Channels</span>
+            <strong>4 Active (2 Pairs)</strong>
+          </div>
+          <div class="esp-mini">
+            <span>RFID Readers</span>
+            <strong>2x MFRC522</strong>
+          </div>
+        </div>
+
+        <!-- Room Upper/Lower breakdown -->
+        <div class="esp-room-summary" style="grid-template-columns: 1fr 1fr;">
+          <div>
+            Room 1 Count: <strong id="espR1">0</strong>
+            <small style="display:block;color:var(--muted);font-size:0.68rem;margin-top:2px;">
+              Lower: GPIO 32 • Upper: GPIO 33
+            </small>
+          </div>
+          <div>
+            Room 2 Count: <strong id="espR2">0</strong>
+            <small style="display:block;color:var(--muted);font-size:0.68rem;margin-top:2px;">
+              Lower: GPIO 25 • Upper: GPIO 26
+            </small>
+          </div>
+        </div>
+
+        <div class="rfid-last-scan">
+          <span>Last RFID Check-In:</span>
+          <strong id="espLastRfid">None yet</strong>
+        </div>
+
+        <div class="board-actions">
+          <button class="btn btn-sm btn-secondary" id="btnPopulateDemo">Load Demo Shift (Rooms 1 &amp; 2)</button>
+          <button class="btn btn-sm btn-safe" id="btnEvacuateAllSim">Simulate All Evacuate</button>
+        </div>
+      </article>
+
+      <!-- Board 2: ESP32 Wi-Fi Node 2 (Hazard & Alarm Output) -->
+      <article class="panel board-card" id="boardEsp2Card">
+        <div class="board-header">
+          <div>
+            <span class="board-chip chip-esp">ESP32 WI-FI NODE #2</span>
+            <h3>Flame, Seismic, Buzzers &amp; 8-Bit RGB Strip</h3>
+          </div>
+          <span class="conn-badge" id="esp2ConnBadge">SIMULATED</span>
+        </div>
+
+        <div class="esp-stats-grid">
+          <div class="esp-mini">
+            <span>Wi-Fi RSSI</span>
+            <strong id="esp2Rssi">-50 dBm</strong>
+          </div>
+          <div class="esp-mini">
+            <span>Hazards Monitored</span>
+            <strong>Flame + Seismic</strong>
+          </div>
+          <div class="esp-mini">
+            <span>Outputs</span>
+            <strong>2x Buzzer + 8-LED RGB</strong>
+          </div>
+        </div>
+
+        <div class="sensor-metric-row">
+          <div class="metric-block">
+            <span class="metric-label">Flame Sensor (GPIO 34/35)</span>
+            <span class="metric-state safe" id="espFlameState">NO FLAME</span>
+          </div>
+          <div class="metric-block">
+            <span class="metric-label">IR Radiation (AO)</span>
+            <span class="metric-num" id="espFlameAnalog">120 / 4095</span>
+          </div>
+        </div>
+
+        <div class="meter-track">
+          <div class="meter-fill meter-fire" id="espFlameMeter" style="width: 3%"></div>
+        </div>
+        <div class="meter-caption">
+          <span>Digital Pin GPIO 35: <strong id="espFlameDigitalPin">HIGH (Safe)</strong></span>
+          <span>Threshold: &gt; 2200</span>
+        </div>
+
+        <div class="sensor-metric-row" style="margin-top: 6px;">
+          <div class="metric-block">
+            <span class="metric-label">ADXL345 Seismic State</span>
+            <span class="metric-state safe" id="espQuakeState">STABLE</span>
+          </div>
+          <div class="metric-block">
+            <span class="metric-label">Dynamic Vibration</span>
+            <span class="metric-num" id="espGForce">0.02 g</span>
+          </div>
+        </div>
+
+        <div class="meter-caption" style="margin: 2px 0 6px;">
+          <span>I2C Bus: <strong>SDA 21 • SCL 22 (0x53)</strong></span>
+          <span>Axes: <strong id="adxlAxesReadout">X: +0.02g &nbsp;Y: -0.01g &nbsp;Z: +0.98g</strong></span>
+        </div>
+
+        <canvas id="seismicCanvas" class="seismic-canvas" width="400" height="75" aria-label="Live seismic waveform"></canvas>
+
+        <div class="meter-caption" style="margin-top:2px;">
+          <span>Fire Buzzer: <strong id="telemetryFireBuzzer">GPIO 13 (OFF)</strong></span>
+          <span>Quake Buzzer: <strong id="telemetryQuakeBuzzer">GPIO 12 (OFF)</strong></span>
+          <span>RGB Strip: <strong id="telemetryRgbStrip">GPIO 14 (NOMINAL)</strong></span>
+        </div>
+
+        <div class="board-actions">
+          <button class="btn btn-sm btn-danger" id="btnTriggerFire">Simulate Flame</button>
+          <button class="btn btn-sm btn-warn" id="btnTriggerQuake">Simulate Quake</button>
+          <button class="btn btn-sm btn-secondary" id="btnClearHazards">Clear Hazards</button>
+        </div>
+      </article>
+    </section>
+
+    <!-- Bottom Row: Live Event Log & Active Occupants -->
+    <section class="grid-two-col bottom-grid">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Personnel Accountability (Rooms 1 &amp; 2 vs. Safe Area)</h2>
+            <p class="panel-sub">Matches ESP32 #1 dual-beam IR occupancy against 2x RFID Safe Assembly scans</p>
+          </div>
+          <button class="btn btn-xs btn-ghost" id="btnGoRegistry">Manage RFID Tags →</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>RFID UID</th>
+                <th>Name</th>
+                <th>Assigned Room</th>
+                <th>Status</th>
+                <th>Quick Action</th>
+              </tr>
+            </thead>
+            <tbody id="dashboardRosterBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Real-Time Event &amp; Telemetry Log</h2>
+            <p class="panel-sub">Chronological feed from ESP32 Node 1, ESP32 Node 2, Dual Buzzers &amp; Voice-Over</p>
+          </div>
+          <button class="btn btn-xs btn-ghost" id="btnClearLog">Clear Log</button>
+        </div>
+        <div class="event-log" id="eventLog"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- TAB 2: HARDWARE & FIRMWARE -->
+  <main id="tab-hardware" class="tab-panel">
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>E.V.A Dual-ESP32 Hardware Architecture &amp; Wiring Guide</h2>
+          <p class="panel-sub">Complete pinout mapping and ready-to-upload code for ESP32 Node 1 (IR/RFID) &amp; ESP32 Node 2 (Hazard/Alarm)</p>
+        </div>
+      </div>
+
+      <div class="arch-diagram">
+        <div class="arch-node">
+          <span class="board-chip chip-esp">ESP32 NODE 1: OCCUPANCY &amp; MUSTER</span>
+          <h4>Dual-Room Upper/Lower IR + 2x RFID Assembly</h4>
+          <ul>
+            <li><strong>Room 1 Lower IR (R1-LOWER):</strong> GPIO 32 (tape label: R1-LOWER)</li>
+            <li><strong>Room 1 Upper IR (R1-UPPER):</strong> GPIO 33 (tape label: R1-UPPER)</li>
+            <li><strong>Room 2 Lower IR (R2-LOWER):</strong> GPIO 25 (tape label: R2-LOWER)</li>
+            <li><strong>Room 2 Upper IR (R2-UPPER):</strong> GPIO 26 (tape label: R2-UPPER)</li>
+            <li><strong>RFID Reader #1 (North Gate):</strong> SS/SDA GPIO 5, RST GPIO 22</li>
+            <li><strong>RFID Reader #2 (South Gate):</strong> SS/SDA GPIO 15, RST GPIO 21</li>
+            <li><strong>Shared SPI Bus:</strong> SCK GPIO 18, MISO GPIO 19, MOSI GPIO 23</li>
+            <li><strong>Link to Dashboard:</strong> Wi-Fi HTTP JSON (<code>/status</code>) or USB Serial</li>
+          </ul>
+        </div>
+
+        <div class="arch-node">
+          <span class="board-chip chip-esp">ESP32 NODE 2: HAZARD &amp; ALARM GRID</span>
+          <h4>Flame + Seismic + Dual Buzzers + 8-Bit RGB Strip</h4>
+          <ul>
+            <li><strong>ADXL345 3-Axis Accelerometer (Seismic):</strong> SDA GPIO 21, SCL GPIO 22, CS 3.3V, SDO GND (I2C address <code>0x53</code>)</li>
+            <li><strong>Flame Sensor:</strong> DO GPIO 35 (Digital), AO GPIO 34 (Analog IR)</li>
+            <li><strong>Fire Buzzer:</strong> GPIO 13 (Dedicated Fire Alarm Buzzer / Relay)</li>
+            <li><strong>Earthquake Buzzer:</strong> GPIO 12 (Dedicated Earthquake Buzzer / Relay)</li>
+            <li><strong>8-Bit RGB Strip LED Lights:</strong> DIN GPIO 14 (WS2812B NeoPixel 8-LED Strip)</li>
+            <li><strong>Manual Alarm Pushbutton:</strong> GPIO 4 (INPUT_PULLUP)</li>
+            <li><strong>Automated Speaker Trigger:</strong> GPIO 2 (Optional DFPlayer Mini / ISD1820)</li>
+            <li><strong>Link to Dashboard:</strong> Wi-Fi HTTP JSON (<code>/status</code>) or USB Serial</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Dual ESP32 Config Bar -->
+      <div class="esp-config-bar">
+        <div class="dual-esp-config">
+          <label>
+            ESP32 #1 (Occupancy &amp; RFID) Wi-Fi Endpoint URL
+            <input type="url" id="esp1EndpointInput" placeholder="http://192.168.1.51/status" />
+          </label>
+          <label>
+            ESP32 #2 (Hazard &amp; Alarms) Wi-Fi Endpoint URL
+            <input type="url" id="esp2EndpointInput" placeholder="http://192.168.1.52/status" />
+          </label>
+        </div>
+        <div class="esp-config-inputs" style="margin-top: 8px;">
+          <label>
+            Poll Interval (ms)
+            <input type="number" id="espPollMsInput" value="1500" min="400" max="10000" />
+          </label>
+          <div class="esp-config-actions" style="align-self: flex-end;">
+            <button class="btn btn-primary" id="btnSaveEspConfig">Save &amp; Start Polling Both Nodes</button>
+            <button class="btn btn-secondary" id="btnStopEspPoll">Stop Polling</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="firmware-grid">
+      <div class="panel">
+        <div class="panel-header">
+          <h3>1. ESP32 Node 1 Sketch (<code>esp32_occupancy_rfid.ino</code>)</h3>
+          <button class="btn btn-xs btn-primary copy-code-btn" data-target="codeEsp1">Copy Code</button>
+        </div>
+        <pre class="code-block" id="codeEsp1"></pre>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3>2. ESP32 Node 2 Sketch (<code>esp32_hazard_alarm.ino</code>)</h3>
+          <button class="btn btn-xs btn-primary copy-code-btn" data-target="codeEsp2">Copy Code</button>
+        </div>
+        <pre class="code-block" id="codeEsp2"></pre>
+      </div>
+    </section>
+  </main>
+
+  <!-- TAB 3: RFID ROSTER & LOGS -->
+  <main id="tab-registry" class="tab-panel">
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>RFID Tag Registry &amp; Room Assignments</h2>
+          <p class="panel-sub">Register employee/student RFID cards for Safe Assembly Area verification via RFID #1 &amp; RFID #2</p>
+        </div>
+        <button class="btn btn-sm btn-secondary" id="btnExportCsv">Export Evacuation CSV</button>
+      </div>
+
+      <form id="addPersonForm" class="roster-form">
+        <input type="text" id="newUid" placeholder="RFID UID (e.g. A4:7F:12:9C)" required />
+        <input type="text" id="newName" placeholder="Full Name" required />
+        <select id="newRoom">
+          <option value="1">Office Room 1</option>
+          <option value="2">Office Room 2</option>
+        </select>
+        <button type="submit" class="btn btn-primary">Add RFID Personnel</button>
+      </form>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>RFID UID</th>
+              <th>Name</th>
+              <th>Room</th>
+              <th>Current Location</th>
+              <th>Reader</th>
+              <th>Timestamp</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="fullRosterBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- TAB 4: INCIDENT REPORTS & PDF GENERATION -->
+  <main id="tab-reports" class="tab-panel">
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Incident Reports &amp; PDF Export</h2>
+          <p class="panel-sub">Generate, download, and review PDF reports of disaster incidents, evacuation timelines, and muster accountability.</p>
+        </div>
+        <div class="report-actions-top">
+          <button class="btn btn-sm btn-primary" id="btnGenerateSummary">📄 Summary PDF (All Incidents)</button>
+          <button class="btn btn-sm btn-danger-outline" id="btnClearIncidents">Clear Incident History</button>
+        </div>
+      </div>
+
+      <!-- Report Filters / Date Range -->
+      <div class="report-filter-bar">
+        <div class="filter-group">
+          <label>
+            From Date
+            <input type="date" id="reportFromDate" />
+          </label>
+          <label>
+            To Date
+            <input type="date" id="reportToDate" />
+          </label>
+          <label>
+            Incident Type
+            <select id="reportTypeFilter">
+              <option value="all">All Types</option>
+              <option value="fire">Fire Emergency</option>
+              <option value="quake">Earthquake Alert</option>
+              <option value="dual">Dual Emergency</option>
+              <option value="manual">Manual Alarm</option>
+            </select>
+          </label>
+        </div>
+        <div class="filter-actions">
+          <button class="btn btn-sm btn-primary" id="btnFilteredSummaryPdf">📄 Filtered Summary PDF</button>
+        </div>
+      </div>
+
+      <!-- Active Incident Card (shown when an incident is currently ongoing) -->
+      <div class="active-incident-card" id="activeIncidentCard" style="display:none">
+        <div class="active-incident-header">
+          <div class="active-pulse"></div>
+          <div>
+            <div class="active-incident-title" id="activeIncTitle">ONGOING INCIDENT</div>
+            <div class="active-incident-meta" id="activeIncMeta">Started just now</div>
+          </div>
+          <div class="active-incident-stats">
+            <div class="active-stat">
+              <span class="active-stat-num" id="activeIncEvacuated">0</span>
+              <span class="active-stat-label">Evacuated</span>
+            </div>
+            <div class="active-stat">
+              <span class="active-stat-num" id="activeIncRemaining">0</span>
+              <span class="active-stat-label">Remaining</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Incident History Table -->
+      <div class="incident-stats-strip" id="incidentStatsStrip">
+        <div class="inc-stat-card">
+          <div class="inc-stat-num" id="incStatTotal">0</div>
+          <div class="inc-stat-label">Total Incidents</div>
+        </div>
+        <div class="inc-stat-card">
+          <div class="inc-stat-num" id="incStatFires">0</div>
+          <div class="inc-stat-label">Fire Events</div>
+        </div>
+        <div class="inc-stat-card">
+          <div class="inc-stat-num" id="incStatQuakes">0</div>
+          <div class="inc-stat-label">Quake Events</div>
+        </div>
+        <div class="inc-stat-card">
+          <div class="inc-stat-num" id="incStatEvacuated">0</div>
+          <div class="inc-stat-label">Total Evacuated</div>
+        </div>
+        <div class="inc-stat-card">
+          <div class="inc-stat-num" id="incStatResolved">0</div>
+          <div class="inc-stat-label">Resolved</div>
+        </div>
+      </div>
+
+      <div class="table-wrap table-wrap-reports">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Incident ID</th>
+              <th>Type</th>
+              <th>Start Time</th>
+              <th>Duration</th>
+              <th>Evacuated</th>
+              <th>Remaining</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="incidentTableBody"></tbody>
+        </table>
+      </div>
+
+      <div class="no-incidents-msg" id="noIncidentsMsg">
+        <span class="no-inc-icon">📋</span>
+        <span>No incidents recorded yet. Incidents are automatically logged when Fire, Earthquake, or Manual Buzzer alarms trigger.</span>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>E.V.A — Evacuation Vigilance Assistant <span class="brand-badge" style="-webkit-text-fill-color:var(--blue)">v2.5 Dual-ESP32</span></span>
+    <span>ESP32 Node 1 (2 Rooms Upper/Lower IR + 2x RFID) &nbsp;•&nbsp; ESP32 Node 2 (Flame, Seismic, Respective Buzzers &amp; 8-Bit RGB Strip)</span>
+  </footer>
+
+  <script src="pdf-report.js"></script>
+  <script src="audio.js"></script>
+  <script src="firmware-snippets.js"></script>
+  <script src="app.js"></script>
+  <!-- Firebase: copy firebase-config.example.js → firebase-config.js and fill in your keys -->
+  <script src="firebase-config.js" onerror="console.warn('firebase-config.js not found — see SETUP.md')"></script>
+  <script src="firebase-integration.js"></script>
+</body>
+</html>

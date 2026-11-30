@@ -1,0 +1,55 @@
+{
+  "rules": {
+    // ── Public read (website, anyone can view data) ──
+    ".read": true,
+
+    "building": {
+      ".read": true,
+      ".write": "auth != null && (auth.token.email === 'module1@eva.local' || auth.token.email === 'admin@eva.local')"
+    },
+
+    "assembly": {
+      ".read": true,
+      ".write": "auth != null && (auth.token.email === 'module1@eva.local' || auth.token.email === 'admin@eva.local')"
+    },
+
+    "hazards": {
+      ".read": true,
+      ".write": "auth != null && (auth.token.email === 'module2@eva.local' || auth.token.email === 'admin@eva.local')"
+    },
+
+    "system": {
+      ".read": true,
+      // admin can start/stop drills; module1 can clear reset flag; module2 can read evac status
+      "evacuation": {
+        ".read": true,
+        ".write": "auth != null && (auth.token.email === 'admin@eva.local' || auth.token.email === 'module2@eva.local')"
+      },
+      "reset": {
+        ".read": true,
+        ".write": "auth != null && (auth.token.email === 'admin@eva.local' || auth.token.email === 'module1@eva.local')"
+      }
+    },
+
+    "modules": {
+      ".read": true,
+      "module1": {
+        ".write": "auth != null && auth.token.email === 'module1@eva.local'"
+      },
+      "module2": {
+        ".write": "auth != null && auth.token.email === 'module2@eva.local'"
+      }
+    },
+
+    "alerts": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+
+    "people": {
+      // Card registry — public read (website looks up names), only admin can write
+      ".read": true,
+      ".write": "auth != null && auth.token.email === 'admin@eva.local'"
+    }
+  }
+}
