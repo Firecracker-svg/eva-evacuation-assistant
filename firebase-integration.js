@@ -32,12 +32,20 @@
   'use strict';
 
   // ── 1. Load Firebase config ──────────────────────────────────────────────
-  // The config is injected by firebase-config.js (which you create from
-  // the Firebase Console). It sets window.EVA_FIREBASE_CONFIG.
-  const cfg = window.EVA_FIREBASE_CONFIG;
-  if (!cfg || !cfg.apiKey) {
-    console.warn('[EVA Firebase] No config found. Create firebase-config.js from SETUP.md.');
-    addFirebaseUI();   // still add the UI controls; they'll be greyed out
+  // The config is loaded from firebase-config.js, or falls back to your project configuration
+  const cfg = window.EVA_FIREBASE_CONFIG || {
+    apiKey:            "AIzaSyBdJ6CNNuv_VMt4PuNK1lHGUif7gePCa6w",
+    authDomain:        "eva-evacuation-9a694.firebaseapp.com",
+    databaseURL:       "https://eva-evacuation-9a694-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId:         "eva-evacuation-9a694",
+    storageBucket:     "eva-evacuation-9a694.firebasestorage.app",
+    messagingSenderId: "659301934133",
+    appId:             "1:659301934133:web:7b5dfd57747b1c5ba8bd7c"
+  };
+
+  if (!cfg || !cfg.apiKey || cfg.apiKey.includes('YOUR_KEY')) {
+    console.warn('[EVA Firebase] No valid config found.');
+    addFirebaseUI();
     return;
   }
 
