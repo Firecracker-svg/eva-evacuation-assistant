@@ -63,22 +63,27 @@
   function initFirebase(config) {
     if (!firebase.apps.length) firebase.initializeApp(config);
     const db = firebase.database();
-
-    // Sign in anonymously for read-only access; admin login is optional
-    firebase.auth().signInAnonymously().catch(err => {
-      console.warn('[EVA Firebase] Auth error:', err.message);
-    });
-
-    firebase.auth().onAuthStateChanged(user => {
-      if (user) {
-        console.log('[EVA Firebase] Connected. UID:', user.uid);
-        attachListeners(db);
-        updateFirebaseBadge('CONNECTED');
-      }
-    });
-
-    // Store db reference globally so admin buttons can write
     window._evaDb = db;
+
+    // Monitor real-time connection status directly via Firebase RTDB
+    db.ref('.info/connected').on('value', snap => {
+      const isConnected = snap.val() === true;
+      console.log('[EVA Firebase] RTDB connection state:', isConnected);
+      updateFirebaseBadge(isConnected ? 'CONNECTED' : 'CONNECTING...');
+    });
+
+    // Attach all realtime database listeners immediately (read is public)
+    attachListeners(db);
+
+    // Optional sign-in (anonymous or fallback) without blocking database reads
+    if (firebase.auth) {
+      firebase.auth().signInAnonymously().then(cred => {
+        console.log('[EVA Firebase] Auth signed in anonymously:', cred.user.uid);
+      }).catch(err => {
+        console.warn('[EVA Firebase] Anonymous auth not enabled (reads still active):', err.message);
+      });
+    }
+
     addFirebaseUI();
   }
 
@@ -290,6 +295,7 @@
 
   // ── 8. Build the Firebase UI panel ──────────────────────────────────────
   function addFirebaseUI() {
+    if (document.getElementById('fbConnBadge')) return; // Avoid duplicate injection
     // ── EVACUATE BANNER (shown over dashboard when evac is active) ──
     const banner = document.createElement('div');
     banner.id = 'fbEvacBanner';
