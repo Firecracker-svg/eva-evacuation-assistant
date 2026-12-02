@@ -484,23 +484,32 @@
     } else {
       document.body.classList.add("state-nominal");
       titleEl.textContent = "ALL SYSTEMS NOMINAL — MONITORING ACTIVE";
-      descEl.textContent = "ESP32 #1 (Rooms 1 & 2 Upper/Lower IR + 2x RFID) and ESP32 #2 (Hazard, Buzzers & 8-Bit RGB) ready.";
+      descEl.textContent = "ESP32 #1 (Rooms 1 & 2 Upper/Lower IR) and ESP32 #2 (Hazard, Buzzers & 8-Bit RGB) ready.";
     }
 
     // KPIs
-    $("kpiTotalInside").textContent = String(totalInside);
-    $("kpiTotalSafe").textContent = String(totalSafe);
-    $("kpiRemaining").textContent = String(totalInside);
-    $("kpiRemainingMeta").textContent =
-      totalInside === 0
-        ? "All rooms clear"
-        : state.flameDetected || state.quakeDetected
-          ? "EVACUATION IN PROGRESS"
-          : "Inside Office Rooms 1 & 2";
-    $("kpiCardRemaining").classList.toggle(
-      "kpi-alert",
-      totalInside > 0 && (state.flameDetected || state.quakeDetected)
-    );
+    if ($("kpiTotalInside")) $("kpiTotalInside").textContent = String(totalInside);
+    if ($("kpiRoom1")) $("kpiRoom1").textContent = String(state.rooms[1] || 0);
+    if ($("kpiRoom2")) $("kpiRoom2").textContent = String(state.rooms[2] || 0);
+    if ($("resetTabR1")) $("resetTabR1").textContent = String(state.rooms[1] || 0);
+    if ($("resetTabR2")) $("resetTabR2").textContent = String(state.rooms[2] || 0);
+    if ($("resetTabTotal")) $("resetTabTotal").textContent = String(totalInside);
+    if ($("kpiTotalSafe")) $("kpiTotalSafe").textContent = String(totalSafe);
+    if ($("kpiRemaining")) $("kpiRemaining").textContent = String(totalInside);
+    if ($("kpiRemainingMeta")) {
+      $("kpiRemainingMeta").textContent =
+        totalInside === 0
+          ? "Lower GPIO 25 • Upper GPIO 26 (Clear)"
+          : state.flameDetected || state.quakeDetected
+            ? "EVACUATION IN PROGRESS"
+            : "Lower GPIO 25 • Upper GPIO 26";
+    }
+    if ($("kpiCardRemaining")) {
+      $("kpiCardRemaining").classList.toggle(
+        "kpi-alert",
+        (state.rooms[2] || 0) > 0 && (state.flameDetected || state.quakeDetected)
+      );
+    }
 
     const alarmActive = state.flameDetected || state.quakeDetected || state.manualBuzzer;
     $("kpiAlarmState").textContent = state.flameDetected
@@ -569,24 +578,26 @@
     $("dotR2Upper").classList.toggle("broken", state.sensors.r2_upper === 1);
     $("dotR2Lower").classList.toggle("broken", state.sensors.r2_lower === 1);
 
-    // Safe Assembly Area
-    $("assemblyCountBadge").textContent = `${totalSafe} SAFE`;
-    $("musterPercent").textContent = `${musterPct}%`;
-    $("musterProgressBar").style.width = `${musterPct}%`;
-    $("espLastRfid").textContent = state.lastRfidScan || "None yet";
+    // Safe Assembly Area (guarded if RFID section removed)
+    if ($("assemblyCountBadge")) $("assemblyCountBadge").textContent = `${totalSafe} SAFE`;
+    if ($("musterPercent")) $("musterPercent").textContent = `${musterPct}%`;
+    if ($("musterProgressBar")) $("musterProgressBar").style.width = `${musterPct}%`;
+    if ($("espLastRfid")) $("espLastRfid").textContent = state.lastRfidScan || "None yet";
 
     const chips = $("safeRosterChips");
-    chips.innerHTML = "";
-    const safePeople = state.roster.filter((p) => p.safe);
-    if (safePeople.length === 0) {
-      chips.innerHTML = `<span style="font-size:0.75rem;color:var(--muted)">No RFID check-ins recorded yet.</span>`;
-    } else {
-      safePeople.forEach((p) => {
-        const chip = document.createElement("span");
-        chip.className = "safe-chip";
-        chip.textContent = `${p.name} • RFID #${p.reader || "?"}`;
-        chips.appendChild(chip);
-      });
+    if (chips) {
+      chips.innerHTML = "";
+      const safePeople = state.roster.filter((p) => p.safe);
+      if (safePeople.length === 0) {
+        chips.innerHTML = `<span style="font-size:0.75rem;color:var(--muted)">No check-ins recorded yet.</span>`;
+      } else {
+        safePeople.forEach((p) => {
+          const chip = document.createElement("span");
+          chip.className = "safe-chip";
+          chip.textContent = `${p.name} • Gate #${p.reader || "?"}`;
+          chips.appendChild(chip);
+        });
+      }
     }
 
     // 8-Bit RGB Strip Visualizer (8 WS2812B LEDs)

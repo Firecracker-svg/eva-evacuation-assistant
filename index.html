@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="E.V.A — Evacuation Vigilance Assistant. Dual-ESP32 safety grid with dual-room Upper/Lower IR occupancy, muster RFID, flame, seismic, respective buzzers, and 8-bit RGB strip LEDs." />
+  <meta name="description" content="E.V.A — Evacuation Vigilance Assistant. Dual-ESP32 safety grid with dual-room Upper/Lower IR occupancy, flame, seismic, respective buzzers, and 8-bit RGB strip LEDs." />
   <title>E.V.A — Evacuation Vigilance Assistant</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -31,8 +31,8 @@
     <nav class="nav-tabs" role="tablist" aria-label="Primary sections">
       <button class="nav-tab active" data-tab="dashboard" role="tab" aria-selected="true">Command Center</button>
       <button class="nav-tab" data-tab="hardware" role="tab" aria-selected="false">Hardware &amp; Firmware</button>
-      <button class="nav-tab" data-tab="registry" role="tab" aria-selected="false">RFID Roster &amp; Logs</button>
       <button class="nav-tab" data-tab="reports" role="tab" aria-selected="false">Incident Reports</button>
+      <button class="nav-tab" data-tab="reset" role="tab" aria-selected="false">Reset Counts</button>
     </nav>
 
     <div class="topbar-controls">
@@ -51,7 +51,7 @@
       <div>
         <div class="alert-headline" id="globalAlertTitle">ALL SYSTEMS NOMINAL — MONITORING ACTIVE</div>
         <div class="alert-subtext" id="globalAlertDesc">
-          ESP32 #1 (Rooms 1 &amp; 2 Upper/Lower IR + 2x RFID) and ESP32 #2 (Fire, Seismic, Respective Buzzers &amp; 8-Bit RGB Strip) online.
+          ESP32 #1 (Rooms 1 &amp; 2 Upper/Lower IR) and ESP32 #2 (Fire, Seismic, Respective Buzzers &amp; 8-Bit RGB Strip) online.
         </div>
       </div>
     </div>
@@ -69,6 +69,9 @@
       <button id="btnResetAll" class="btn btn-ghost" title="Clear active alerts and reset alarms">
         Reset Alerts
       </button>
+      <button id="btnTopResetCounts" class="btn btn-secondary" title="Reset Room 1 and Room 2 occupancy counts to zero">
+        Reset Counts
+      </button>
     </div>
   </section>
 
@@ -77,19 +80,19 @@
     <!-- KPI Strip -->
     <section class="kpi-strip">
       <div class="kpi-card">
-        <div class="kpi-label">Total Inside Office (Rooms 1 &amp; 2)</div>
+        <div class="kpi-label">Total Inside Building (Rooms 1 &amp; 2)</div>
         <div class="kpi-value" id="kpiTotalInside">0</div>
         <div class="kpi-meta">ESP32 #1 Dual-Beam IR (Upper/Lower)</div>
       </div>
       <div class="kpi-card kpi-safe">
-        <div class="kpi-label">Safe Assembly Area (RFID)</div>
-        <div class="kpi-value" id="kpiTotalSafe">0</div>
-        <div class="kpi-meta">ESP32 #1 2x RFID MFRC522 Readers</div>
+        <div class="kpi-label">Office Room 1 Occupancy</div>
+        <div class="kpi-value" id="kpiRoom1">0</div>
+        <div class="kpi-meta">Lower GPIO 32 • Upper GPIO 33</div>
       </div>
       <div class="kpi-card" id="kpiCardRemaining">
-        <div class="kpi-label">Pending Evacuation</div>
-        <div class="kpi-value" id="kpiRemaining">0</div>
-        <div class="kpi-meta" id="kpiRemainingMeta">Building occupancy normal</div>
+        <div class="kpi-label">Office Room 2 Occupancy</div>
+        <div class="kpi-value" id="kpiRoom2">0</div>
+        <div class="kpi-meta" id="kpiRemainingMeta">Lower GPIO 25 • Upper GPIO 26</div>
       </div>
       <div class="kpi-card" id="kpiCardAlarm">
         <div class="kpi-label">Alarm, Buzzers &amp; 8-Bit RGB Strip</div>
@@ -100,12 +103,12 @@
 
     <!-- Main Grid: Floor Plan + Alarm Console -->
     <section class="grid-two-col">
-      <!-- Interactive Building & Muster Map -->
+      <!-- Interactive Building Map -->
       <div class="panel floorplan-panel">
         <div class="panel-header">
           <div>
-            <h2>Live Facility &amp; Muster Map (2 Rooms)</h2>
-            <p class="panel-sub">ESP32 #1 Upper/Lower IR occupancy, Safe Assembly Area &amp; ESP32 #2 hazard monitoring</p>
+            <h2>Live Facility Occupancy Map (2 Rooms)</h2>
+            <p class="panel-sub">ESP32 #1 Upper/Lower IR occupancy &amp; ESP32 #2 hazard monitoring</p>
           </div>
           <div class="legend">
             <span class="legend-item"><i class="dot dot-green"></i>Safe / Clear</span>
@@ -210,42 +213,7 @@
             <!-- Corridor Evacuation Path -->
             <div class="corridor-bar" id="corridorBar">
               <span>EMERGENCY EXIT CORRIDOR</span>
-              <span class="chevrons" id="corridorChevrons">» » » EVACUATE ROOMS 1 &amp; 2 TO SAFE ASSEMBLY AREA » » »</span>
-            </div>
-          </div>
-
-          <!-- Safe Assembly Area -->
-          <div class="assembly-zone" id="assemblyZone">
-            <div class="zone-header safe-header">
-              <span>SAFE ASSEMBLY AREA</span>
-              <span class="safe-pill" id="assemblyCountBadge">0 SAFE</span>
-            </div>
-
-            <div class="rfid-gates">
-              <div class="rfid-gate-card" id="rfidGate1">
-                <div class="gate-title">RFID Reader #1 <span class="gate-sub">(North Gate • SS 5)</span></div>
-                <div class="gate-status" id="rfidStatus1">Ready for scan</div>
-                <button class="btn btn-sm btn-safe" id="btnSimRfid1">Scan Next @ RFID #1</button>
-              </div>
-              <div class="rfid-gate-card" id="rfidGate2">
-                <div class="gate-title">RFID Reader #2 <span class="gate-sub">(South Gate • SS 15)</span></div>
-                <div class="gate-status" id="rfidStatus2">Ready for scan</div>
-                <button class="btn btn-sm btn-safe" id="btnSimRfid2">Scan Next @ RFID #2</button>
-              </div>
-            </div>
-
-            <div class="evac-progress-box">
-              <div class="progress-label-row">
-                <span>Muster Verification Progress</span>
-                <span id="musterPercent">100%</span>
-              </div>
-              <div class="progress-track">
-                <div class="progress-fill" id="musterProgressBar" style="width: 100%"></div>
-              </div>
-            </div>
-
-            <div class="safe-roster-chips" id="safeRosterChips">
-              <!-- Dynamically filled with RFID checked-in people -->
+              <span class="chevrons" id="corridorChevrons">» » » EVACUATE ROOMS 1 &amp; 2 IMMEDIATELY » » »</span>
             </div>
           </div>
         </div>
@@ -351,12 +319,12 @@
 
     <!-- Hardware Boards Telemetry Row (2 ESP32 Modules) -->
     <section class="boards-grid">
-      <!-- Board 1: ESP32 Wi-Fi Node 1 (Occupancy & Muster) -->
+      <!-- Board 1: ESP32 Wi-Fi Node 1 (Occupancy) -->
       <article class="panel board-card" id="boardEsp1Card">
         <div class="board-header">
           <div>
             <span class="board-chip chip-esp">ESP32 WI-FI NODE #1</span>
-            <h3>Room IR &amp; Safe RFID Node</h3>
+            <h3>Dual-Room IR Occupancy Node</h3>
           </div>
           <span class="conn-badge" id="esp1ConnBadge">SIMULATED</span>
         </div>
@@ -371,8 +339,8 @@
             <strong>4 Active (2 Pairs)</strong>
           </div>
           <div class="esp-mini">
-            <span>RFID Readers</span>
-            <strong>2x MFRC522</strong>
+            <span>Memory</span>
+            <strong>NVS Saved</strong>
           </div>
         </div>
 
@@ -392,14 +360,8 @@
           </div>
         </div>
 
-        <div class="rfid-last-scan">
-          <span>Last RFID Check-In:</span>
-          <strong id="espLastRfid">None yet</strong>
-        </div>
-
         <div class="board-actions">
           <button class="btn btn-sm btn-secondary" id="btnPopulateDemo">Load Demo Shift (Rooms 1 &amp; 2)</button>
-          <button class="btn btn-sm btn-safe" id="btnEvacuateAllSim">Simulate All Evacuate</button>
         </div>
       </article>
 
@@ -479,32 +441,8 @@
       </article>
     </section>
 
-    <!-- Bottom Row: Live Event Log & Active Occupants -->
+    <!-- Bottom Row: Live Event Log -->
     <section class="grid-two-col bottom-grid">
-      <div class="panel">
-        <div class="panel-header">
-          <div>
-            <h2>Personnel Accountability (Rooms 1 &amp; 2 vs. Safe Area)</h2>
-            <p class="panel-sub">Matches ESP32 #1 dual-beam IR occupancy against 2x RFID Safe Assembly scans</p>
-          </div>
-          <button class="btn btn-xs btn-ghost" id="btnGoRegistry">Manage RFID Tags →</button>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>RFID UID</th>
-                <th>Name</th>
-                <th>Assigned Room</th>
-                <th>Status</th>
-                <th>Quick Action</th>
-              </tr>
-            </thead>
-            <tbody id="dashboardRosterBody"></tbody>
-          </table>
-        </div>
-      </div>
-
       <div class="panel">
         <div class="panel-header">
           <div>
@@ -524,38 +462,36 @@
       <div class="panel-header">
         <div>
           <h2>E.V.A Dual-ESP32 Hardware Architecture &amp; Wiring Guide</h2>
-          <p class="panel-sub">Complete pinout mapping and ready-to-upload code for ESP32 Node 1 (IR/RFID) &amp; ESP32 Node 2 (Hazard/Alarm)</p>
+          <p class="panel-sub">Complete pinout mapping and ready-to-upload code for ESP32 Node 1 (IR Occupancy) &amp; ESP32 Node 2 (Hazard/Alarm)</p>
         </div>
       </div>
 
       <div class="arch-diagram">
         <div class="arch-node">
-          <span class="board-chip chip-esp">ESP32 NODE 1: OCCUPANCY &amp; MUSTER</span>
-          <h4>Dual-Room Upper/Lower IR + 2x RFID Assembly</h4>
+          <span class="board-chip chip-esp">ESP32 NODE 1: OCCUPANCY COUNTER</span>
+          <h4>Dual-Room Upper/Lower IR Gate Counter</h4>
           <ul>
-            <li><strong>Room 1 Lower IR (R1-LOWER):</strong> GPIO 32 (tape label: R1-LOWER)</li>
-            <li><strong>Room 1 Upper IR (R1-UPPER):</strong> GPIO 33 (tape label: R1-UPPER)</li>
-            <li><strong>Room 2 Lower IR (R2-LOWER):</strong> GPIO 25 (tape label: R2-LOWER)</li>
-            <li><strong>Room 2 Upper IR (R2-UPPER):</strong> GPIO 26 (tape label: R2-UPPER)</li>
-            <li><strong>RFID Reader #1 (North Gate):</strong> SS/SDA GPIO 5, RST GPIO 22</li>
-            <li><strong>RFID Reader #2 (South Gate):</strong> SS/SDA GPIO 15, RST GPIO 21</li>
-            <li><strong>Shared SPI Bus:</strong> SCK GPIO 18, MISO GPIO 19, MOSI GPIO 23</li>
-            <li><strong>Link to Dashboard:</strong> Wi-Fi HTTP JSON (<code>/status</code>) or USB Serial</li>
+            <li><strong>Room 1 Lower IR (R1-LOWER):</strong> GPIO 32 (active-LOW)</li>
+            <li><strong>Room 1 Upper IR (R1-UPPER):</strong> GPIO 33 (active-LOW)</li>
+            <li><strong>Room 2 Lower IR (R2-LOWER):</strong> GPIO 25 (active-LOW)</li>
+            <li><strong>Room 2 Upper IR (R2-UPPER):</strong> GPIO 26 (active-LOW)</li>
+            <li><strong>Power:</strong> All IR modules on 3.3V &amp; common GND</li>
+            <li><strong>Persistence:</strong> Counts saved to ESP32 NVS Preferences</li>
+            <li><strong>Link to Dashboard:</strong> Firebase Realtime Database via Wi-Fi</li>
           </ul>
         </div>
 
         <div class="arch-node">
           <span class="board-chip chip-esp">ESP32 NODE 2: HAZARD &amp; ALARM GRID</span>
-          <h4>Flame + Seismic + Dual Buzzers + 8-Bit RGB Strip</h4>
+          <h4>Flame + Seismic + Dual Buzzers + 3× RGB Strips + DFPlayer</h4>
           <ul>
-            <li><strong>ADXL345 3-Axis Accelerometer (Seismic):</strong> SDA GPIO 21, SCL GPIO 22, CS 3.3V, SDO GND (I2C address <code>0x53</code>)</li>
-            <li><strong>Flame Sensor:</strong> DO GPIO 35 (Digital), AO GPIO 34 (Analog IR)</li>
-            <li><strong>Fire Buzzer:</strong> GPIO 13 (Dedicated Fire Alarm Buzzer / Relay)</li>
-            <li><strong>Earthquake Buzzer:</strong> GPIO 12 (Dedicated Earthquake Buzzer / Relay)</li>
-            <li><strong>8-Bit RGB Strip LED Lights:</strong> DIN GPIO 14 (WS2812B NeoPixel 8-LED Strip)</li>
-            <li><strong>Manual Alarm Pushbutton:</strong> GPIO 4 (INPUT_PULLUP)</li>
-            <li><strong>Automated Speaker Trigger:</strong> GPIO 2 (Optional DFPlayer Mini / ISD1820)</li>
-            <li><strong>Link to Dashboard:</strong> Wi-Fi HTTP JSON (<code>/status</code>) or USB Serial</li>
+            <li><strong>ADXL345 3-Axis Accelerometer (Seismic):</strong> SDA GPIO 21, SCL GPIO 22, CS 3.3V, SDO GND (I2C <code>0x53</code>)</li>
+            <li><strong>Flame Sensor:</strong> DO GPIO 34 (active-LOW digital)</li>
+            <li><strong>Fire Buzzer:</strong> GPIO 25 (fast 200 ms alert)</li>
+            <li><strong>Earthquake Buzzer:</strong> GPIO 26 (500 ms seismic pulse)</li>
+            <li><strong>3× 8-LED WS2812 Strips:</strong> Fire GPIO 27, Quake GPIO 14, Overall GPIO 13 (5V + 330 Ω series)</li>
+            <li><strong>DFPlayer Mini + 8 Ω Speaker:</strong> RX2 GPIO 16, TX2 GPIO 17 (1 kΩ series on RX)</li>
+            <li><strong>Link to Dashboard:</strong> Firebase Realtime Database via Wi-Fi</li>
           </ul>
         </div>
       </div>
@@ -564,7 +500,7 @@
       <div class="esp-config-bar">
         <div class="dual-esp-config">
           <label>
-            ESP32 #1 (Occupancy &amp; RFID) Wi-Fi Endpoint URL
+            ESP32 #1 (Occupancy) Wi-Fi Endpoint URL
             <input type="url" id="esp1EndpointInput" placeholder="http://192.168.1.51/status" />
           </label>
           <label>
@@ -588,7 +524,7 @@
     <section class="firmware-grid">
       <div class="panel">
         <div class="panel-header">
-          <h3>1. ESP32 Node 1 Sketch (<code>esp32_occupancy_rfid.ino</code>)</h3>
+          <h3>1. ESP32 Node 1 Sketch (<code>module1_gate_counter.ino</code>)</h3>
           <button class="btn btn-xs btn-primary copy-code-btn" data-target="codeEsp1">Copy Code</button>
         </div>
         <pre class="code-block" id="codeEsp1"></pre>
@@ -596,50 +532,10 @@
 
       <div class="panel">
         <div class="panel-header">
-          <h3>2. ESP32 Node 2 Sketch (<code>esp32_hazard_alarm.ino</code>)</h3>
+          <h3>2. ESP32 Node 2 Sketch (<code>module2_hazard.ino</code>)</h3>
           <button class="btn btn-xs btn-primary copy-code-btn" data-target="codeEsp2">Copy Code</button>
         </div>
         <pre class="code-block" id="codeEsp2"></pre>
-      </div>
-    </section>
-  </main>
-
-  <!-- TAB 3: RFID ROSTER & LOGS -->
-  <main id="tab-registry" class="tab-panel">
-    <section class="panel">
-      <div class="panel-header">
-        <div>
-          <h2>RFID Tag Registry &amp; Room Assignments</h2>
-          <p class="panel-sub">Register employee/student RFID cards for Safe Assembly Area verification via RFID #1 &amp; RFID #2</p>
-        </div>
-        <button class="btn btn-sm btn-secondary" id="btnExportCsv">Export Evacuation CSV</button>
-      </div>
-
-      <form id="addPersonForm" class="roster-form">
-        <input type="text" id="newUid" placeholder="RFID UID (e.g. A4:7F:12:9C)" required />
-        <input type="text" id="newName" placeholder="Full Name" required />
-        <select id="newRoom">
-          <option value="1">Office Room 1</option>
-          <option value="2">Office Room 2</option>
-        </select>
-        <button type="submit" class="btn btn-primary">Add RFID Personnel</button>
-      </form>
-
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>RFID UID</th>
-              <th>Name</th>
-              <th>Room</th>
-              <th>Current Location</th>
-              <th>Reader</th>
-              <th>Timestamp</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody id="fullRosterBody"></tbody>
-        </table>
       </div>
     </section>
   </main>
@@ -755,9 +651,52 @@
     </section>
   </main>
 
+  <!-- TAB 4: RESET COUNTS & SYSTEM CONTROLS -->
+  <main id="tab-reset" class="tab-panel">
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Room Count Reset &amp; System Controls</h2>
+          <p class="panel-sub">Zero out ESP32 #1 IR occupancy counters (saved NVS memory + Firebase) and reset active alerts</p>
+        </div>
+        <span class="conn-badge" id="resetSyncBadge">READY</span>
+      </div>
+
+      <section class="kpi-strip" style="grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 20px;">
+        <div class="kpi-card">
+          <div class="kpi-label">Office Room 1</div>
+          <div class="kpi-value" id="resetTabR1">0</div>
+          <div class="kpi-meta">Current Count</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Office Room 2</div>
+          <div class="kpi-value" id="resetTabR2">0</div>
+          <div class="kpi-meta">Current Count</div>
+        </div>
+        <div class="kpi-card kpi-safe">
+          <div class="kpi-label">Total Inside Building</div>
+          <div class="kpi-value" id="resetTabTotal">0</div>
+          <div class="kpi-meta">Rooms 1 + 2 Combined</div>
+        </div>
+      </section>
+
+      <div class="fb-controls-col">
+        <div class="fb-control-box">
+          <div class="fb-section-title">Occupancy Reset Actions</div>
+          <p class="panel-sub" style="margin:0 0 12px">Clears Room 1 &amp; Room 2 counts immediately on the dashboard, Firebase, and ESP32 #1 memory.</p>
+          <div class="fb-btn-row">
+            <button class="btn btn-primary" id="btnTabResetCounts">↺ Reset All Room Counts to 0</button>
+            <button class="btn btn-danger" id="btnTabFullReset">⚠ Full System Reset (Counts + Alarms)</button>
+          </div>
+          <div id="resetStatusMsg" style="margin-top:12px;font-size:0.82rem;color:var(--muted-hi);"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
   <footer class="footer">
     <span>E.V.A — Evacuation Vigilance Assistant <span class="brand-badge" style="-webkit-text-fill-color:var(--blue)">v2.5 Dual-ESP32</span></span>
-    <span>ESP32 Node 1 (2 Rooms Upper/Lower IR + 2x RFID) &nbsp;•&nbsp; ESP32 Node 2 (Flame, Seismic, Respective Buzzers &amp; 8-Bit RGB Strip)</span>
+    <span>ESP32 Node 1 (2 Rooms Upper/Lower IR) &nbsp;•&nbsp; ESP32 Node 2 (Flame, Seismic, Respective Buzzers, 3× RGB Strips &amp; DFPlayer)</span>
   </footer>
 
   <script src="pdf-report.js"></script>

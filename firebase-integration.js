@@ -83,12 +83,17 @@
     // Attach all realtime database listeners immediately (read is public)
     attachListeners(db);
 
-    // Optional sign-in (anonymous or fallback) without blocking database reads
+    // Keep existing admin login if signed in; otherwise sign in anonymously for reads
     if (firebase.auth) {
-      firebase.auth().signInAnonymously().then(cred => {
-        console.log('[EVA Firebase] Auth signed in anonymously:', cred.user.uid);
-      }).catch(err => {
-        console.warn('[EVA Firebase] Anonymous auth not enabled (reads still active):', err.message);
+      let triedAnon = false;
+      firebase.auth().onAuthStateChanged(user => {
+        updateAdminAuthStatus(user);
+        if (!user && !triedAnon) {
+          triedAnon = true;
+          firebase.auth().signInAnonymously().catch(err => {
+            console.warn('[EVA Firebase] Anonymous auth not enabled (reads still active):', err.message);
+          });
+        }
       });
     }
 
@@ -107,15 +112,6 @@
       if (rooms.room2 && typeof rooms.room2.net === 'number') {
         window._evaSetRoom(2, rooms.room2.net, rooms.room2.entries, rooms.room2.exits);
       }
-    });
-
-    // ── Assembly area ──
-    db.ref('/assembly').on('value', snap => {
-      const asm = snap.val();
-      if (!asm) return;
-      const north = asm.north?.count ?? 0;
-      const south = asm.south?.count ?? 0;
-      window._evaSetAssembly(north, south, asm.people || {});
     });
 
     // ── Hazards ──
@@ -185,11 +181,6 @@
       renderAlertsList(list);
     });
 
-    // ── RFID registry (people) ──
-    db.ref('/people').on('value', snap => {
-      window._evaFirebasePeople = snap.val() || {};
-    });
-
     console.log('[EVA Firebase] All listeners attached.');
   }
 
@@ -243,79 +234,140 @@
     return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   }
 
-  // ── 6. Admin writes (drill, reset, card registration) ────────────────────
-  function startDrill() {
+  // ── 6. Admin writes (drill, reset) ───────────────────────────────────────
+  async function withAdminRetry(actionFn) {
+    try {
+      await actionFn();
+    } catch (err) {
+      if (String(err.code || err.message).toLowerCase().includes('permission')) {
+        const ok = await ensureAdminAuth();
+        if (ok) return await actionFn();
+      }
+      logToApp('FIREBASE ERROR: ' + (err.message || err), 'fire');
+      throw err;
+    }
+  }
+
+  async function startDrill() {
     const db = window._evaDb; if (!db) return;
+    await withAdminRetry(async () => {
+      const ts = String(Date.now());
+      await db.ref('/system/evacuation').set({ active: true, reason: 'drill', startedAt: ts });
+      await db.ref('/alerts').push({ type: 'drill', message: 'Evacuation drill started by admin', timestamp: ts });
+      logToApp('ADMIN: Evacuation drill started in Firebase.', 'fire');
+    }).catch(() => {});
+  }
+
+  async function stopDrill() {
+    const db = window._evaDb; if (!db) return;
+    await withAdminRetry(async () => {
+      const ts = String(Date.now());
+      await db.ref('/system/evacuation').set({ active: false, reason: '', startedAt: '' });
+      await db.ref('/alerts').push({ type: 'info', message: 'Evacuation drill stopped by admin', timestamp: ts });
+      logToApp('ADMIN: Evacuation drill stopped.', 'info');
+    }).catch(() => {});
+  }
+
+  async function ensureAdminAuth() {
+    if (!firebase.auth) return true;
+    const u = firebase.auth().currentUser;
+    if (u && u.email === 'admin@eva.local') return true;
+    const pwd = window.prompt('Admin sign-in required by Firebase rules.\nEnter password for admin@eva.local:');
+    if (!pwd) return false;
+    try {
+      await firebase.auth().signInWithEmailAndPassword('admin@eva.local', pwd);
+      logToApp('ADMIN: Signed in as admin@eva.local.', 'safe');
+      return true;
+    } catch (err) {
+      const msgEl = document.getElementById('resetStatusMsg');
+      if (msgEl) msgEl.textContent = '✗ Admin login failed: ' + err.message;
+      logToApp('ADMIN LOGIN FAILED: ' + err.message, 'fire');
+      return false;
+    }
+  }
+
+  function updateAdminAuthStatus(user) {
+    const el = document.getElementById('adminAuthState');
+    if (!el) return;
+    if (user && user.email) {
+      el.textContent = 'Admin: ' + user.email;
+      el.classList.add('connected');
+    } else {
+      el.textContent = 'Read-Only (Click Reset/Drill to Sign In as Admin)';
+      el.classList.remove('connected');
+    }
+  }
+
+  async function resetSystem() {
+    const db = window._evaDb;
+    const msgEl = document.getElementById('resetStatusMsg');
+    if (!db) {
+      if (msgEl) msgEl.textContent = '✗ Firebase not connected yet.';
+      return;
+    }
     const ts = String(Date.now());
-    db.ref('/system/evacuation').set({ active: true, reason: 'drill', startedAt: ts });
-    db.ref('/alerts').push({ type: 'drill', message: 'Evacuation drill started by admin', timestamp: ts });
-    logToApp('ADMIN: Evacuation drill started in Firebase.', 'fire');
+    try {
+      await db.ref('/system/reset').set(true);
+      await db.ref('/building/rooms/room1').set({ entries: 0, exits: 0, net: 0, updatedAt: ts });
+      await db.ref('/building/rooms/room2').set({ entries: 0, exits: 0, net: 0, updatedAt: ts });
+      await db.ref('/building/insideTotal').set(0);
+      await db.ref('/alerts').push({ type: 'reset', message: 'Room counts reset to 0 by admin', timestamp: ts });
+
+      window._evaSetRoom(1, 0, 0, 0);
+      window._evaSetRoom(2, 0, 0, 0);
+      if (msgEl) msgEl.textContent = '✓ Counts reset to 0 in Firebase! ESP32 #1 will sync within 5 seconds.';
+      logToApp('ADMIN: Room 1 & Room 2 counts reset to 0.', 'info');
+    } catch (err) {
+      if (String(err.code || err.message).toLowerCase().includes('permission')) {
+        const ok = await ensureAdminAuth();
+        if (ok) return resetSystem();
+      }
+      if (msgEl) msgEl.textContent = '✗ Reset blocked: ' + (err.message || 'Permission denied');
+      logToApp('RESET ERROR: ' + err.message, 'fire');
+    }
   }
 
-  function stopDrill() {
-    const db = window._evaDb; if (!db) return;
-    const ts = String(Date.now());
-    db.ref('/system/evacuation').set({ active: false, reason: '', startedAt: '' });
-    db.ref('/alerts').push({ type: 'info', message: 'Evacuation drill stopped by admin', timestamp: ts });
-    logToApp('ADMIN: Evacuation drill stopped.', 'info');
-  }
-
-  function resetSystem() {
-    const db = window._evaDb; if (!db) return;
-    db.ref('/system/reset').set(true);
-    logToApp('ADMIN: Reset command sent to Module 1.', 'info');
-  }
-
-  function registerCard(uid, name) {
-    const db = window._evaDb; if (!db) return;
-    if (!uid || !name) return;
-    db.ref('/people/' + uid.toUpperCase().replace(/:/g, ':')).set({ name });
-    logToApp(`REGISTRY: Card ${uid} → "${name}" saved to Firebase.`, 'safe');
+  async function fullSystemReset() {
+    await resetSystem();
+    clearDemoData();
+    document.getElementById('btnResetAll')?.click();
+    const msgEl = document.getElementById('resetStatusMsg');
+    if (msgEl && !msgEl.textContent.startsWith('✗')) {
+      msgEl.textContent = '✓ Full system reset complete (counts = 0, hazards & alarms cleared).';
+    }
   }
 
   // ── 7. DEMO / SIMULATOR — writes fake data to Firebase ──────────────────
-  function runDemoSimulator() {
+  async function runDemoSimulator() {
     const db = window._evaDb;
     if (!db) {
       alert('Firebase not connected. Add firebase-config.js first (see SETUP.md).');
       return;
     }
-    const ts = String(Date.now());
-
-    // Fake building data
-    db.ref('/building/rooms/room1').set({ entries: 8, exits: 2, net: 6, updatedAt: ts });
-    db.ref('/building/rooms/room2').set({ entries: 5, exits: 1, net: 4, updatedAt: ts });
-    db.ref('/building/insideTotal').set(10);
-
-    // Fake assembly data
-    db.ref('/assembly/north/count').set(3);
-    db.ref('/assembly/south/count').set(2);
-    db.ref('/assembly/total').set(5);
-
-    // Fake fire alert
-    db.ref('/hazards/fire').set({ detected: true, updatedAt: ts });
-
-    // Fake module online
-    db.ref('/modules/module1').set({ online: true, lastSeen: ts, ip: '192.168.1.51' });
-    db.ref('/modules/module2').set({ online: true, lastSeen: ts, ip: '192.168.1.52' });
-
-    // Fake evacuation
-    db.ref('/system/evacuation').set({ active: true, reason: 'demo_fire', startedAt: ts });
-
-    // Push alert
-    db.ref('/alerts').push({ type: 'fire', message: '[DEMO] Fire detected — evacuate!', timestamp: ts });
-
-    logToApp('DEMO: Fake data written to Firebase. Watch the dashboard update!', 'fire');
+    await withAdminRetry(async () => {
+      const ts = String(Date.now());
+      await db.ref('/building/rooms/room1').set({ entries: 8, exits: 2, net: 6, updatedAt: ts });
+      await db.ref('/building/rooms/room2').set({ entries: 5, exits: 1, net: 4, updatedAt: ts });
+      await db.ref('/building/insideTotal').set(10);
+      await db.ref('/hazards/fire').set({ detected: true, updatedAt: ts });
+      await db.ref('/modules/module1').set({ online: true, lastSeen: ts, ip: '192.168.1.51' });
+      await db.ref('/modules/module2').set({ online: true, lastSeen: ts, ip: '192.168.1.52' });
+      await db.ref('/system/evacuation').set({ active: true, reason: 'demo_fire', startedAt: ts });
+      await db.ref('/alerts').push({ type: 'fire', message: '[DEMO] Fire detected — evacuate!', timestamp: ts });
+      logToApp('DEMO: Fake data written to Firebase. Watch the dashboard update!', 'fire');
+    }).catch(() => {});
   }
 
-  function clearDemoData() {
+  async function clearDemoData() {
     const db = window._evaDb; if (!db) return;
-    const ts = String(Date.now());
-    db.ref('/hazards/fire').set({ detected: false, updatedAt: ts });
-    db.ref('/hazards/earthquake').set({ detected: false, updatedAt: ts });
-    db.ref('/system/evacuation').set({ active: false, reason: '', startedAt: '' });
-    db.ref('/alerts').push({ type: 'info', message: '[DEMO] Demo cleared.', timestamp: ts });
-    logToApp('DEMO: Demo data cleared.', 'info');
+    await withAdminRetry(async () => {
+      const ts = String(Date.now());
+      await db.ref('/hazards/fire').set({ detected: false, updatedAt: ts });
+      await db.ref('/hazards/earthquake').set({ detected: false, updatedAt: ts });
+      await db.ref('/system/evacuation').set({ active: false, reason: '', startedAt: '' });
+      await db.ref('/alerts').push({ type: 'info', message: '[DEMO] Demo cleared.', timestamp: ts });
+      logToApp('DEMO: Demo data cleared.', 'info');
+    }).catch(() => {});
   }
 
   // ── 8. Build the Firebase UI panel ──────────────────────────────────────
@@ -331,7 +383,7 @@
         <span class="fb-evac-pulse"></span>
         <strong>🚨 EVACUATE — </strong>
         <span class="fb-evac-reason">EMERGENCY</span>
-        <span class="fb-evac-sub">All personnel proceed to Safe Assembly Area immediately</span>
+        <span class="fb-evac-sub">All personnel evacuate Office Rooms 1 &amp; 2 immediately</span>
       </div>`;
     // insert after alert-banner
     const alertBanner = document.querySelector('.alert-banner');
@@ -380,16 +432,6 @@
               <button class="btn btn-sm btn-ghost" id="btnFbClearDemo">Clear Demo</button>
             </div>
           </div>
-
-          <!-- Card register -->
-          <div class="fb-control-box">
-            <div class="fb-section-title">Register RFID Card</div>
-            <form id="fbCardForm" class="fb-card-form">
-              <input type="text" id="fbCardUid"  placeholder="Card UID (e.g. A4:7F:12:9C)" />
-              <input type="text" id="fbCardName" placeholder="Person's full name" />
-              <button type="submit" class="btn btn-sm btn-primary">Save to Firebase</button>
-            </form>
-          </div>
         </div>
       </div>`;
 
@@ -404,21 +446,23 @@
     document.getElementById('btnFbDrillStart')?.addEventListener('click', startDrill);
     document.getElementById('btnFbDrillStop') ?.addEventListener('click', stopDrill);
     document.getElementById('btnFbReset')     ?.addEventListener('click', resetSystem);
+    document.getElementById('btnTopResetCounts')?.addEventListener('click', resetSystem);
+    document.getElementById('btnTabResetCounts')?.addEventListener('click', resetSystem);
+    document.getElementById('btnTabFullReset')  ?.addEventListener('click', fullSystemReset);
     document.getElementById('btnFbDemo')      ?.addEventListener('click', runDemoSimulator);
     document.getElementById('btnFbClearDemo') ?.addEventListener('click', clearDemoData);
-    document.getElementById('fbCardForm')?.addEventListener('submit', e => {
-      e.preventDefault();
-      const uid  = document.getElementById('fbCardUid')?.value.trim();
-      const name = document.getElementById('fbCardName')?.value.trim();
-      registerCard(uid, name);
-      e.target.reset();
-    });
   }
 
   function updateFirebaseBadge(text) {
     const el = document.getElementById('fbConnBadge');
     if (el) { el.textContent = text; el.classList.toggle('connected', text === 'CONNECTED'); }
+    const rb = document.getElementById('resetSyncBadge');
+    if (rb) { rb.textContent = text === 'CONNECTED' ? 'FIREBASE CONNECTED' : text; rb.classList.toggle('connected', text === 'CONNECTED'); }
   }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    addFirebaseUI();
+  });
 
   // ── 9. Bridge functions — expose immediately so early Firebase events work ──
   window._evaSetRoom = function(room, net, entries, exits) {

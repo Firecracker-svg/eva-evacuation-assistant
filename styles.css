@@ -656,8 +656,12 @@ body.state-manual {
    ===================================================== */
 .facility-map {
   display: grid;
-  grid-template-columns: 1.55fr 1fr;
+  grid-template-columns: 1fr;
   gap: 12px;
+}
+
+.bottom-grid {
+  grid-template-columns: 1fr;
 }
 
 .building-zone,
@@ -2050,3 +2054,184 @@ code {
 
 .fb-card-form input::placeholder { color: var(--muted); }
 .fb-card-form input:focus { outline: 1px solid rgba(255,255,255,0.3); }
+
+
+/* =====================================================
+   METALLIC FINISH & SPECULAR ANIMATIONS
+   Brushed titanium / chrome sheen on existing theme
+   ===================================================== */
+
+/* Subtle brushed-steel diagonal texture & beveled rim on cards/panels */
+.panel,
+.kpi-card,
+.room-card,
+.fb-control-box,
+.buzzer-box,
+.rgb-strip-container {
+  background-image:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.045) 0%,
+      rgba(255, 255, 255, 0.008) 38%,
+      rgba(0, 0, 0, 0.18) 62%,
+      rgba(255, 255, 255, 0.025) 100%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55),
+    0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+/* Travelling chrome glint along the top edge of panels & KPI cards */
+.panel::before,
+.kpi-card::before {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.06) 25%,
+    rgba(255, 255, 255, 0.36) 50%,
+    rgba(255, 255, 255, 0.06) 75%,
+    transparent 100%
+  );
+  background-size: 220% 100%;
+  animation: borderGlint 6s ease-in-out infinite;
+}
+
+@keyframes borderGlint {
+  0%   { background-position: 180% 0; }
+  50%  { background-position: -80% 0; }
+  100% { background-position: 180% 0; }
+}
+
+/* Diagonal liquid-chrome sheen sweep across KPI cards & panels */
+.kpi-card::after,
+.room-card::before {
+  content: '';
+  position: absolute;
+  inset: -40% -80%;
+  background: linear-gradient(
+    115deg,
+    transparent 42%,
+    rgba(255, 255, 255, 0.055) 49%,
+    rgba(255, 255, 255, 0.12) 50%,
+    rgba(255, 255, 255, 0.055) 51%,
+    transparent 58%
+  );
+  transform: translateX(-60%);
+  pointer-events: none;
+  animation: metalSweep 8s var(--ease) infinite;
+}
+
+.kpi-card:nth-child(2)::after { animation-delay: 1.4s; }
+.kpi-card:nth-child(3)::after { animation-delay: 2.8s; }
+.kpi-card:nth-child(4)::after { animation-delay: 4.2s; }
+
+@keyframes metalSweep {
+  0%, 72% { transform: translateX(-65%); }
+  100%    { transform: translateX(65%); }
+}
+
+/* Chrome text highlight on Brand & KPI numbers */
+.brand-title,
+.kpi-value {
+  background: linear-gradient(180deg, #ffffff 0%, #e4e4e7 52%, #8e8e98 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.brand-badge {
+  -webkit-text-fill-color: var(--gray-200);
+  background: linear-gradient(180deg, rgba(255,255,255,0.14), rgba(255,255,255,0.04));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.2);
+}
+
+/* Polished chrome shield logo animation */
+.brand-logo {
+  background: linear-gradient(145deg, #ffffff 0%, #cfcfd6 48%, #9a9aa3 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.9),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.35),
+    0 2px 14px rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.brand-logo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, transparent 30%, rgba(255,255,255,0.7) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: logoShine 5s ease-in-out infinite;
+}
+
+@keyframes logoShine {
+  0%, 75% { transform: translateX(-120%); }
+  100%    { transform: translateX(120%); }
+}
+
+/* Metallic buttons with hover light-sweep */
+.btn,
+.mini-btn,
+.big-buzzer-btn {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.btn::after,
+.big-buzzer-btn::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 80%;
+  height: 100%;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.22) 50%,
+    transparent 100%
+  );
+  transform: skewX(-20deg);
+  transition: left 0.55s var(--ease);
+  pointer-events: none;
+}
+
+.btn:hover::after,
+.big-buzzer-btn:hover::after {
+  left: 140%;
+}
+
+.btn-primary {
+  background: linear-gradient(180deg, #ffffff 0%, #dcdce2 55%, #b8b8c2 100%);
+  border-color: rgba(255, 255, 255, 0.65);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 2px 14px rgba(255, 255, 255, 0.14);
+}
+
+/* Topbar metallic bevel & animated scan line */
+.topbar {
+  background: linear-gradient(180deg, rgba(18, 18, 20, 0.98) 0%, rgba(8, 8, 10, 0.96) 100%);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.65);
+}
+
+.topbar::after {
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.28), transparent);
+  background-size: 200% 100%;
+  animation: borderGlint 7s linear infinite;
+}
+
+/* Smooth lift & titanium rim highlight on card hover */
+.room-card:hover,
+.kpi-card:hover {
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 12px 36px rgba(0, 0, 0, 0.65);
+}
