@@ -145,29 +145,43 @@
     });
 
     // ── Module online badges ──
+    const modSeenCache = { module1: { val: null, at: 0 }, module2: { val: null, at: 0 } };
     db.ref('/modules').on('value', snap => {
       const mods = snap.val();
       if (!mods) return;
       const now = Date.now();
-      const OFFLINE_AFTER_MS = 30000;
+      const OFFLINE_AFTER_MS = 35000;
 
-      const m1 = mods.module1;
-      const m2 = mods.module2;
-
-      const m1online = m1 && m1.online && (now - Number(m1.lastSeen)) < OFFLINE_AFTER_MS;
-      const m2online = m2 && m2.online && (now - Number(m2.lastSeen)) < OFFLINE_AFTER_MS;
-
-      setModuleBadge('esp1ConnBadge', m1online, m1?.ip);
-      setModuleBadge('esp2ConnBadge', m2online, m2?.ip);
+      ['module1', 'module2'].forEach((key, idx) => {
+        const m = mods[key];
+        const badgeId = idx === 0 ? 'esp1ConnBadge' : 'esp2ConnBadge';
+        if (!m || !m.online) {
+          setModuleBadge(badgeId, false, null);
+          return;
+        }
+        const rawTs = Number(m.lastSeen);
+        let online = false;
+        if (rawTs > 1e12) {
+          online = (now - rawTs) < OFFLINE_AFTER_MS;
+        } else {
+          // ESP32 sends millis() — track when its value last changed in this browser
+          if (modSeenCache[key].val !== m.lastSeen) {
+            modSeenCache[key].val = m.lastSeen;
+            modSeenCache[key].at = now;
+          }
+          online = (now - modSeenCache[key].at) < OFFLINE_AFTER_MS;
+        }
+        setModuleBadge(badgeId, online, m.ip);
+      });
     });
 
     // ── Recent alerts list ──
     db.ref('/alerts').limitToLast(20).on('value', snap => {
-      const alerts = snap.val();
-      if (!alerts) return;
-      const list = Object.entries(alerts)
-        .map(([k, v]) => ({ id: k, ...v }))
-        .sort((a, b) => Number(b.timestamp) - Number(a.timestamp));
+      const list = [];
+      snap.forEach(child => {
+        list.push({ id: child.key, ...child.val() });
+      });
+      list.reverse(); // Newest push ID first regardless of millis() vs Date.now()
       renderAlertsList(list);
     });
 
@@ -214,7 +228,10 @@
     alerts.slice(0, 15).forEach(a => {
       const div = document.createElement('div');
       div.className = `fb-alert-item fb-alert-${a.type || 'info'}`;
-      const ts = a.timestamp ? new Date(Number(a.timestamp)).toLocaleTimeString() : '--:--';
+      const numTs = Number(a.timestamp);
+      const ts = numTs > 1e12
+        ? new Date(numTs).toLocaleTimeString()
+        : (numTs > 0 ? `+${Math.round(numTs / 1000)}s` : '--:--');
       div.innerHTML = `<span class="fb-alert-time">[${ts}]</span>
         <span class="fb-alert-type">${escHtml(String(a.type || 'info').toUpperCase())}</span>
         <span class="fb-alert-msg">${escHtml(a.message || '')}</span>`;
@@ -403,39 +420,26 @@
     if (el) { el.textContent = text; el.classList.toggle('connected', text === 'CONNECTED'); }
   }
 
-  // ── 9. Hook into existing app.js — expose bridge functions ──────────────
-  // app.js already has triggerFire, triggerQuake, state etc. We wait for DOMContentLoaded
-  // so app.js has had time to run its init(), then we patch window._evaSetRoom etc.
-  window.addEventListener('DOMContentLoaded', () => {
-    // Wait one tick for app.js init()
-    setTimeout(patchAppState, 100);
-  });
+  // ── 9. Bridge functions — expose immediately so early Firebase events work ──
+  window._evaSetRoom = function(room, net, entries, exits) {
+    document.dispatchEvent(new CustomEvent('eva:room', {
+      detail: { room, net: Math.max(0, net), entries, exits }
+    }));
+  };
 
-  function patchAppState() {
-    // We use window.EVA_STATE if app.js exposes it; otherwise we emit synthetic events.
-    // app.js wraps everything in an IIFE so we use a lightweight event-bridge pattern.
+  window._evaSetAssembly = function(north, south, people) {
+    document.dispatchEvent(new CustomEvent('eva:assembly', {
+      detail: { north, south, people }
+    }));
+  };
 
-    window._evaSetRoom = function(room, net, entries, exits) {
-      // Dispatch a custom event that app.js listens to (see patch at bottom of this file)
-      document.dispatchEvent(new CustomEvent('eva:room', {
-        detail: { room, net: Math.max(0, net), entries, exits }
-      }));
-    };
+  window._evaSetFire = function(detected) {
+    document.dispatchEvent(new CustomEvent('eva:fire', { detail: { detected } }));
+  };
 
-    window._evaSetAssembly = function(north, south, people) {
-      document.dispatchEvent(new CustomEvent('eva:assembly', {
-        detail: { north, south, people }
-      }));
-    };
-
-    window._evaSetFire = function(detected) {
-      document.dispatchEvent(new CustomEvent('eva:fire', { detail: { detected } }));
-    };
-
-    window._evaSetQuake = function(detected, adxl) {
-      document.dispatchEvent(new CustomEvent('eva:quake', { detail: { detected, adxl } }));
-    };
-  }
+  window._evaSetQuake = function(detected, adxl) {
+    document.dispatchEvent(new CustomEvent('eva:quake', { detail: { detected, adxl } }));
+  };
 
   function logToApp(msg, severity) {
     // app.js logEvent is scoped — trigger a custom event that it can listen to

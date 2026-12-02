@@ -36,6 +36,7 @@
       r2_upper: 0
     },
     roster: loadRoster(),
+    fbAssemblyTotal: null,
     lastRfidScan: null,
     esp1Connected: false,
     esp2Connected: false,
@@ -112,6 +113,7 @@
   }
 
   function getTotalSafe() {
+    if (state.fbAssemblyTotal !== null) return state.fbAssemblyTotal;
     return state.roster.filter((p) => p.safe).length;
   }
 
@@ -1335,36 +1337,54 @@
     // We update the same state variables that the simulator uses, then re-render.
 
     document.addEventListener("eva:room", (e) => {
-      const { room, net, entries, exits } = e.detail;
+      const { room, net } = e.detail;
       state.rooms[room] = Math.max(0, net);
-      // keep IR counters in sync for the sensor dot display
-      if (state.mode === "live") renderAll();
+      renderAll();
     });
 
     document.addEventListener("eva:assembly", (e) => {
       const { north, south, people } = e.detail;
-      // Map Firebase assembly people into the roster as "safe"
+      const nCount = Number(north) || 0;
+      const sCount = Number(south) || 0;
+      state.fbAssemblyTotal = nCount + sCount;
+
+      if ($("rfidStatus1")) $("rfidStatus1").textContent = `North Gate: ${nCount} check-ins`;
+      if ($("rfidStatus2")) $("rfidStatus2").textContent = `South Gate: ${sCount} check-ins`;
+
       const fbPeople = people || {};
-      Object.entries(fbPeople).forEach(([uid, data]) => {
-        const existing = state.roster.find(p => p.uid.toUpperCase() === uid.toUpperCase());
-        if (existing) {
-          existing.safe = true;
-          existing.reader = data.gate === "north" ? 1 : 2;
-          existing.time = data.timestamp
+      const entries = Object.entries(fbPeople);
+      if (entries.length > 0) {
+        entries.forEach(([uid, data]) => {
+          const readerNum = data.gate === "south" ? 2 : 1;
+          const name = (window._evaFirebasePeople && window._evaFirebasePeople[uid]?.name) || data.name || `Visitor (${uid.slice(-5)})`;
+          const timeStr = Number(data.timestamp) > 1e12
             ? new Date(Number(data.timestamp)).toLocaleTimeString()
             : formatTime();
-        } else {
-          // Unknown card — add as visitor
-          const name = (window._evaFirebasePeople && window._evaFirebasePeople[uid]?.name) || `Visitor (${uid.slice(-5)})`;
-          state.roster.push({
-            uid: uid.toUpperCase(), name,
-            room: 1, safe: true,
-            reader: data.gate === "north" ? 1 : 2,
-            time: formatTime()
-          });
-        }
-      });
-      if (state.mode === "live") renderAll();
+          const existing = state.roster.find(p => p.uid.toUpperCase() === uid.toUpperCase());
+          if (existing) {
+            existing.name = name;
+            existing.safe = true;
+            existing.reader = readerNum;
+            existing.time = timeStr;
+          } else {
+            state.roster.push({
+              uid: uid.toUpperCase(),
+              name,
+              room: 1,
+              safe: true,
+              reader: readerNum,
+              time: timeStr
+            });
+          }
+          state.lastRfidScan = `${name} (${uid.toUpperCase()}) @ ${data.gate === "south" ? "South" : "North"} Gate`;
+        });
+      } else if (state.fbAssemblyTotal > 0) {
+        state.lastRfidScan = `North: ${nCount} • South: ${sCount}`;
+      } else {
+        state.roster.forEach(p => { p.safe = false; p.reader = null; p.time = "-"; });
+        state.lastRfidScan = null;
+      }
+      renderAll();
     });
 
     document.addEventListener("eva:fire", (e) => {
@@ -1379,7 +1399,7 @@
         state.adxl = { x: adxl.x, y: adxl.y, z: adxl.z };
         state.quakeGForce = adxl.magnitude || 0;
       }
-      if (state.mode === "live") renderAll();
+      renderAll();
     });
 
     document.addEventListener("eva:log", (e) => {
